@@ -19,9 +19,12 @@ def initialize_model(args):
         model = T5ForConditionalGeneration.from_pretrained(model_name)
         model.requires_grad_(False)
 
-        # Train the decoder stack while keeping the tied embeddings fixed.
+
+        # Train only the decoder transformer layers
         model.decoder.block.requires_grad_(True)
         model.decoder.final_layer_norm.requires_grad_(True)
+
+
     else:
         config = T5Config.from_pretrained(model_name)
         model = T5ForConditionalGeneration(config)
@@ -35,13 +38,32 @@ def mkdir(dirpath):
         except FileExistsError:
             pass
 
+
+
+
+
 def save_model(checkpoint_dir, model, best):
-    # Save model checkpoint to be able to load the model later
-    pass
+    checkpoint_name = 'best' if best else 'latest'
+    checkpoint_path = os.path.join(checkpoint_dir, checkpoint_name)
+    model.save_pretrained(checkpoint_path)
 
 def load_model_from_checkpoint(args, best):
-    # Load model from a checkpoint
-    pass
+    model_type = 'ft' if args.finetune else 'scr'
+    checkpoint_name = 'best' if best else 'latest'
+    checkpoint_path = os.path.join(
+        'checkpoints', f'{model_type}_experiments', args.experiment_name, checkpoint_name
+    )
+    if not os.path.isdir(checkpoint_path):
+        raise FileNotFoundError(f'Checkpoint directory not found: {checkpoint_path}')
+
+    model = T5ForConditionalGeneration.from_pretrained(checkpoint_path, local_files_only=True)
+    return model.to(DEVICE)
+
+
+
+
+
+
 
 def initialize_optimizer_and_scheduler(args, model, epoch_length):
     optimizer = initialize_optimizer(args, model)

@@ -6,12 +6,12 @@ import pickle
 from torch.utils.data import Dataset, DataLoader
 from torch.nn.utils.rnn import pad_sequence
 
-import nltk
-nltk.download('punkt')
 from transformers import T5TokenizerFast
 import torch
 
 PAD_IDX = 0
+DEFAULT_NUM_WORKERS = 0
+SQL_LESS_THAN_PLACEHOLDER = "SQLLESS"
 
 class T5Dataset(Dataset):
 
@@ -45,8 +45,16 @@ class T5Dataset(Dataset):
         nl_ids = tokenizer(nl, padding=False)["input_ids"]
 
         if split != "test":
+
+
+            # actual preprocessing
             sql = load_lines(os.path.join(data_folder, f"{split}.sql"))
-            sql_ids = tokenizer(sql, padding=False)["input_ids"]
+            # The T5 tokenizer maps "<" to its unknown token.
+            sql_for_tokenizer = [query.replace("<", SQL_LESS_THAN_PLACEHOLDER) for query in sql]
+            # actual preprocessing
+
+
+            sql_ids = tokenizer(sql_for_tokenizer, padding=False)["input_ids"]
 
             decoder_target = sql_ids
             decoder_input = [
@@ -147,19 +155,22 @@ def test_collate_fn(batch):
 
 
 
-def get_dataloader(batch_size, split):
+def get_dataloader(batch_size, split, num_workers=DEFAULT_NUM_WORKERS):
     data_folder = 'data'
     dset = T5Dataset(data_folder, split)
     shuffle = split == "train"
     collate_fn = normal_collate_fn if split != "test" else test_collate_fn
 
-    dataloader = DataLoader(dset, batch_size=batch_size, shuffle=shuffle, collate_fn=collate_fn)
+    dataloader = DataLoader(
+        dset, batch_size=batch_size, shuffle=shuffle, collate_fn=collate_fn,
+        num_workers=num_workers,
+    )
     return dataloader
 
-def load_t5_data(batch_size, test_batch_size):
-    train_loader = get_dataloader(batch_size, "train")
-    dev_loader = get_dataloader(test_batch_size, "dev")
-    test_loader = get_dataloader(test_batch_size, "test")
+def load_t5_data(batch_size, test_batch_size, num_workers=DEFAULT_NUM_WORKERS):
+    train_loader = get_dataloader(batch_size, "train", num_workers=num_workers)
+    dev_loader = get_dataloader(test_batch_size, "dev", num_workers=num_workers)
+    test_loader = get_dataloader(test_batch_size, "test", num_workers=num_workers)
     
     return train_loader, dev_loader, test_loader
 

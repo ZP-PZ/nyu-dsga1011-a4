@@ -6,12 +6,15 @@ import pickle
 import random
 from tqdm import tqdm
 
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from threading import Event
+from time import monotonic
 from typing import List, Any
 
 import torch
 
 DB_PATH = 'data/flight_database.db'
+SQL_TIMEOUT_SECONDS = 120
 
 def compute_metrics(gt_path: str, model_path: str, gt_query_records: str = None, model_query_records: str = None):
     '''
@@ -76,6 +79,7 @@ def save_queries_and_records(sql_queries: List[str], sql_path: str, record_path:
     records, error_msgs = compute_records(sql_queries)    
     with open(record_path, 'wb') as f:
         pickle.dump((records, error_msgs), f)
+    return error_msgs
 
 def read_queries(sql_path: str):
     with open(sql_path, 'r') as f:
@@ -92,21 +96,32 @@ def compute_records(processed_qs: List[str]):
         * processed_qs (List[str]): The list of SQL queries to execute
     '''
     num_threads = 10
-    timeout_secs = 120
-
-    pool = ThreadPoolExecutor(num_threads)
-    futures = []
-    for i, query in enumerate(processed_qs):
-        futures.append(pool.submit(compute_record, i, query))
-        
+    deadline = monotonic() + SQL_TIMEOUT_SECONDS
+    stop_queries = Event()
     rec_dict = {}
-    try:
-        for x in tqdm(as_completed(futures, timeout=timeout_secs)):
-            query_id, rec, error_msg = x.result()
-            rec_dict[query_id] = (rec, error_msg)
-    except:
-        for future in futures:
-            if not future.done():
+    with ThreadPoolExecutor(num_threads) as pool, tqdm(
+        total=len(processed_qs), desc="Executing SQL", unit="query"
+    ) as progress:
+        pending = set()
+        try:
+            for i, query in enumerate(processed_qs):
+                pending.add(pool.submit(compute_record, i, query, stop_queries.is_set))
+
+            while pending:
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    break
+                # Brief waits let the main thread handle Ctrl+C on Windows.
+                finished, pending = wait(
+                    pending, timeout=min(remaining, 0.25), return_when=FIRST_COMPLETED
+                )
+                for future in finished:
+                    query_id, rec, error_msg = future.result()
+                    rec_dict[query_id] = (rec, error_msg)
+                progress.update(len(finished))
+        finally:
+            stop_queries.set()
+            for future in pending:
                 future.cancel()
             
     recs = []
@@ -122,19 +137,21 @@ def compute_records(processed_qs: List[str]):
             
     return recs, error_msgs
 
-def compute_record(query_id, query):
-    conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
+def compute_record(query_id, query, should_stop=None):
+    if should_stop is not None and should_stop():
+        return query_id, [], "Query timed out"
 
+    conn = sqlite3.connect(DB_PATH)
     try:
-        cursor.execute(query)
-        rec = cursor.fetchall()
+        if should_stop is not None:
+            conn.set_progress_handler(should_stop, 1000)
+        rec = conn.execute(query).fetchall()
         error_msg = ""
     except Exception as e:
         rec = []
         error_msg = f"{type(e).__name__}: {e}"
-
-    conn.close()
+    finally:
+        conn.close()
     return query_id, rec, error_msg
 
 def compute_sql_exact_match(gt_qs: List[str], model_qs: List[str]):
