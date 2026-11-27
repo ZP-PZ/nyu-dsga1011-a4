@@ -9,6 +9,7 @@ import torch
 from tqdm.auto import tqdm
 import evaluate
 import random
+import string
 import argparse
 from nltk.corpus import wordnet
 from nltk import word_tokenize
@@ -34,6 +35,47 @@ def example_transform(example):
 # You can randomly select each word with some fixed probability to replace by a synonym.
 
 
+def synonyms(text, p=0.5):
+    new_text = []
+
+    for word in text:
+        if random.random() < p:
+            synonyms = set()
+            for synset in wordnet.synsets(word):
+
+                for lemma in synset.lemmas():
+                    synonym = lemma.name()
+                    if synonym != word:
+                        synonyms.add(synonym)
+
+            if synonyms:
+                word = random.choice(list(synonyms))
+
+        new_text.append(word)
+
+    return new_text
+
+
+
+
+def gibberish(text, p=0.2, min_len=3, max_len=5):
+    new_text = []
+
+    for word in text:
+        if random.random() < p:
+            length = random.randint(min_len, max_len)
+
+            chars = string.ascii_lowercase + string.digits + "#@%&?$-="
+            gibberish = ''.join(random.choices(chars, k=length))
+            new_text.append(gibberish)
+
+        new_text.append(word)
+
+    return new_text
+
+
+
+
 def custom_transform(example):
     ################################
     ##### YOUR CODE BEGINGS HERE ###
@@ -44,8 +86,23 @@ def custom_transform(example):
 
     # You should update example["text"] using your transformation
 
-    raise NotImplementedError
+    # raise NotImplementedError
 
     ##### YOUR CODE ENDS HERE ######
 
+    words = example["text"].split()
+
+
+    transform = random.choice(["synonyms", "gibberish"])
+
+    if transform == "synonyms":
+        example["text"] = " ".join(synonyms(words))
+    elif transform == "gibberish":
+        example["text"] = " ".join(gibberish(words))
+
+
+
     return example
+
+
+

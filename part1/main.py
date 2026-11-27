@@ -45,7 +45,24 @@ def do_train(args, model, train_dataloader, save_dir="./out"):
     # You can use progress_bar.update(1) to see the progress during training
     # You can refer to the pytorch tutorial covered in class for reference
 
-    raise NotImplementedError
+
+    model.to(device)
+
+    for epoch in range(num_epochs):
+        for _, batch in enumerate(train_dataloader):
+
+            batch = {k: v.to(device) for k, v in batch.items()}
+            outputs = model(**batch)
+
+            loss = outputs.loss
+
+            optimizer.zero_grad()
+            loss.backward()
+            optimizer.step()
+            lr_scheduler.step()
+
+            progress_bar.update(1)
+
 
     ##### YOUR CODE ENDS HERE ######
 
@@ -93,7 +110,20 @@ def create_augmented_dataloader(args, dataset):
     # dataloader will be for the original training split augmented with 5k random transformed examples from the training set.
     # You may find it helpful to see how the dataloader was created at other place in this code.
 
-    raise NotImplementedError
+    sample = dataset["train"].shuffle(seed=111).select(range(5000))
+    transform_5k = sample.map(custom_transform, load_from_cache_file=False)
+
+    combined_dataset = datasets.concatenate_datasets([dataset["train"], transform_5k])
+
+    
+    transformed_tokenized_dataset = combined_dataset.map(tokenize_function, batched=True, load_from_cache_file=False)
+    transformed_tokenized_dataset = transformed_tokenized_dataset.remove_columns(["text"])
+    transformed_tokenized_dataset = transformed_tokenized_dataset.rename_column("label", "labels")
+    transformed_tokenized_dataset.set_format("torch")
+
+    train_dataloader = DataLoader(transformed_tokenized_dataset, batch_size=args.batch_size, shuffle=True)
+
+
 
     ##### YOUR CODE ENDS HERE ######
 

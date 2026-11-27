@@ -14,13 +14,19 @@ def setup_wandb(args):
     pass
 
 def initialize_model(args):
-    '''
-    Helper function to initialize the model. You should be either finetuning
-    the pretrained model associated with the 'google-t5/t5-small' checkpoint
-    or training a T5 model initialized with the 'google-t5/t5-small' config
-    from scratch.
-    '''
-    pass
+    model_name = 'google-t5/t5-small'
+    if args.finetune:
+        model = T5ForConditionalGeneration.from_pretrained(model_name)
+        model.requires_grad_(False)
+
+        # Train the decoder stack while keeping the tied embeddings fixed.
+        model.decoder.block.requires_grad_(True)
+        model.decoder.final_layer_norm.requires_grad_(True)
+    else:
+        config = T5Config.from_pretrained(model_name)
+        model = T5ForConditionalGeneration(config)
+
+    return model.to(DEVICE)
 
 def mkdir(dirpath):
     if not os.path.exists(dirpath):

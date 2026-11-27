@@ -28,14 +28,50 @@ class T5Dataset(Dataset):
         '''
         # TODO
 
+        self.tokenizer = T5TokenizerFast.from_pretrained('google-t5/t5-small')
+        self.data = self.process_data(data_folder, split, self.tokenizer)
+
+
     def process_data(self, data_folder, split, tokenizer):
         # TODO
+        start_id = tokenizer.convert_tokens_to_ids("<extra_id_0>")
+
+
+        # actual preprocessing
+        nl = load_lines(os.path.join(data_folder, f"{split}.nl"))
+        # actual preprocessing
+
+
+        nl_ids = tokenizer(nl, padding=False)["input_ids"]
+
+        if split != "test":
+            sql = load_lines(os.path.join(data_folder, f"{split}.sql"))
+            sql_ids = tokenizer(sql, padding=False)["input_ids"]
+
+            decoder_target = sql_ids
+            decoder_input = [
+                [start_id] + query_ids[:-1] for query_ids in sql_ids
+            ]
+
+            return list(zip(nl_ids, decoder_input, decoder_target, strict=True))
+        
+        else:
+            return [(question_ids, [start_id]) for question_ids in nl_ids]
+
+        
     
     def __len__(self):
         # TODO
 
+        return len(self.data)
+    
+
     def __getitem__(self, idx):
         # TODO
+
+        return self.data[idx]
+
+        
 
 def normal_collate_fn(batch):
     '''
@@ -54,7 +90,31 @@ def normal_collate_fn(batch):
         * initial_decoder_inputs: The very first input token to be decoder (only to be used in evaluation)
     '''
     # TODO
-    return [], [], [], [], []
+
+    nl_ids, decoder_input, decoder_target = zip(*batch)
+
+    encoder_ids = pad_sequence(
+        [torch.tensor(ids, dtype=torch.long) for ids in nl_ids],
+        batch_first=True,
+        padding_value=PAD_IDX
+    )
+    encoder_mask = (encoder_ids != PAD_IDX).long()
+    decoder_inputs = pad_sequence(
+        [torch.tensor(ids, dtype=torch.long) for ids in decoder_input],
+        batch_first=True,
+        padding_value=PAD_IDX
+    )
+    decoder_targets = pad_sequence(
+        [torch.tensor(ids, dtype=torch.long) for ids in decoder_target],
+        batch_first=True,
+        padding_value=PAD_IDX
+    )
+    initial_decoder_inputs = decoder_inputs[:, :1]
+
+
+    return encoder_ids, encoder_mask, decoder_inputs, decoder_targets, initial_decoder_inputs
+
+
 
 def test_collate_fn(batch):
     '''
@@ -70,7 +130,22 @@ def test_collate_fn(batch):
         * initial_decoder_inputs: The very first input token to be decoder (only to be used in evaluation)
     '''
     # TODO
-    return [], [], []
+
+    nl_ids, starter_id = zip(*batch)
+    
+    encoder_ids = pad_sequence(
+        [torch.tensor(ids, dtype=torch.long) for ids in nl_ids],
+        batch_first=True,
+        padding_value=PAD_IDX
+    )
+    encoder_mask = (encoder_ids != PAD_IDX).long()
+    initial_decoder_inputs = torch.tensor(starter_id, dtype=torch.long)
+
+
+    return encoder_ids, encoder_mask, initial_decoder_inputs
+
+
+
 
 def get_dataloader(batch_size, split):
     data_folder = 'data'
@@ -97,4 +172,9 @@ def load_lines(path):
 
 def load_prompting_data(data_folder):
     # TODO
-    return train_x, train_y, dev_x, dev_y, test_x
+
+
+
+    # return train_x, train_y, dev_x, dev_y, test_x
+
+    raise NotImplementedError
